@@ -1,0 +1,2269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>📊 单页切换可视化仪表板</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            --secondary-gradient: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            --accent-gradient: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);
+            --success-gradient: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);
+            --dark-bg: linear-gradient(135deg, #2c3e50 0%, #3498db 100%);
+            --glass-bg: rgba(255, 255, 255, 0.1);
+            --glass-border: rgba(255, 255, 255, 0.2);
+            --shadow-lg: 0 20px 40px rgba(0, 0, 0, 0.1);
+            --shadow-xl: 0 25px 50px rgba(0, 0, 0, 0.15);
+            --border-radius: 20px;
+            --transition: all 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: var(--dark-bg);
+            min-height: 100vh;
+            color: #ffffff;
+            overflow-x: hidden;
+        }
+
+        body::before {
+            content: '';
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: 
+                radial-gradient(circle at 20% 80%, rgba(120, 119, 198, 0.3) 0%, transparent 50%),
+                radial-gradient(circle at 80% 20%, rgba(255, 119, 198, 0.15) 0%, transparent 50%),
+                radial-gradient(circle at 40% 40%, rgba(120, 219, 226, 0.2) 0%, transparent 50%);
+            z-index: -1;
+            animation: float 6s ease-in-out infinite;
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translateY(0px) rotate(0deg); }
+            50% { transform: translateY(-10px) rotate(1deg); }
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            position: relative;
+            z-index: 1;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 40px;
+            position: relative;
+        }
+
+        .header::before {
+            content: '';
+            position: absolute;
+            top: -20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 100px;
+            height: 4px;
+            background: var(--accent-gradient);
+            border-radius: 2px;
+        }
+
+        .header h1 {
+            font-size: 3rem;
+            font-weight: 700;
+            margin-bottom: 15px;
+            background: linear-gradient(135deg, #fff 0%, #a8edea 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            animation: textGlow 2s ease-in-out infinite alternate;
+        }
+
+        @keyframes textGlow {
+            from { text-shadow: 0 0 20px rgba(255, 255, 255, 0.3); }
+            to { text-shadow: 0 0 30px rgba(255, 255, 255, 0.6); }
+        }
+
+        .header p {
+            font-size: 1.2rem;
+            opacity: 0.8;
+            font-weight: 300;
+            letter-spacing: 0.5px;
+        }
+
+        /* 导航标签 */
+        .nav-tabs {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            margin-bottom: 40px;
+            flex-wrap: wrap;
+        }
+
+        .nav-tab {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 15px;
+            padding: 12px 24px;
+            cursor: pointer;
+            font-weight: 500;
+            transition: var(--transition);
+            backdrop-filter: blur(10px);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .nav-tab::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.1), transparent);
+            transition: left 0.6s ease;
+        }
+
+        .nav-tab:hover::before {
+            left: 100%;
+        }
+
+        .nav-tab:hover {
+            background: rgba(255, 255, 255, 0.15);
+            transform: translateY(-2px);
+        }
+
+        .nav-tab.active {
+            background: var(--primary-gradient);
+            border-color: rgba(255, 255, 255, 0.3);
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
+        }
+
+        /* 内容区域 */
+        .content-area {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(20px);
+            border: 1px solid var(--glass-border);
+            border-radius: var(--border-radius);
+            padding: 40px;
+            box-shadow: var(--shadow-xl);
+            min-height: 600px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .content-area::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.05), transparent);
+            transition: left 0.8s ease;
+        }
+
+        .content-area:hover::before {
+            left: 100%;
+        }
+
+        .chart-page {
+            display: none;
+            animation: fadeIn 0.6s ease;
+        }
+
+        .chart-page.active {
+            display: block;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .chart-title {
+            color: #ffffff;
+            margin-bottom: 30px;
+            font-size: 2rem;
+            font-weight: 600;
+            text-align: center;
+            position: relative;
+        }
+
+        .chart-title::after {
+            content: '';
+            position: absolute;
+            bottom: -10px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 60px;
+            height: 3px;
+            background: var(--accent-gradient);
+            border-radius: 2px;
+        }
+
+        .chart-container {
+            position: relative;
+            height: 400px;
+            width: 100%;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 15px;
+            padding: 20px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            margin-bottom: 30px;
+        }
+
+        /* 控制面板 */
+        .control-panel {
+            background: rgba(255, 255, 255, 0.08);
+            border-radius: 15px;
+            padding: 25px;
+            margin-bottom: 30px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .control-group {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+
+        .control-item {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        label {
+            font-weight: 500;
+            color: rgba(255, 255, 255, 0.9);
+            font-size: 0.95rem;
+            letter-spacing: 0.3px;
+        }
+
+        select, input, textarea {
+            padding: 12px 16px;
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 12px;
+            font-size: 0.95rem;
+            color: #ffffff;
+            transition: var(--transition);
+            backdrop-filter: blur(10px);
+        }
+
+        select:focus, input:focus, textarea:focus {
+            outline: none;
+            border-color: rgba(255, 255, 255, 0.5);
+            box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.1);
+            background: rgba(255, 255, 255, 0.15);
+        }
+
+        select option {
+            background: #2c3e50;
+            color: #ffffff;
+        }
+
+        textarea {
+            resize: vertical;
+            min-height: 80px;
+            font-family: 'Inter', sans-serif;
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            height: 6px;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 3px;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 20px;
+            height: 20px;
+            background: var(--accent-gradient);
+            border-radius: 50%;
+            cursor: pointer;
+            transition: var(--transition);
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+        }
+
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.4);
+        }
+
+        /* 按钮组 */
+        .button-group {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        button {
+            background: var(--primary-gradient);
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 12px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 0.95rem;
+            transition: var(--transition);
+            position: relative;
+            overflow: hidden;
+            letter-spacing: 0.5px;
+            min-width: 120px;
+        }
+
+        button::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
+            transition: left 0.5s ease;
+        }
+
+        button:hover::before {
+            left: 100%;
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3);
+        }
+
+        button:active {
+            transform: translateY(0);
+        }
+
+        button.secondary {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        button.success {
+            background: var(--success-gradient);
+        }
+
+        .footer {
+            text-align: center;
+            color: rgba(255, 255, 255, 0.6);
+            margin-top: 40px;
+            font-size: 0.9rem;
+            letter-spacing: 0.5px;
+        }
+
+        /* 交互式饼图特定样式 */
+        .slice-input {
+            transition: all 0.3s ease;
+        }
+
+        .slice-input:focus {
+            border-color: var(--accent-gradient);
+            box-shadow: 0 0 0 2px rgba(79, 172, 254, 0.2);
+        }
+
+        .pie-statistics {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 12px;
+            padding: 15px;
+            margin-top: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .pie-statistics h3 {
+            color: rgba(255, 255, 255, 0.9);
+            margin-bottom: 15px;
+            font-size: 1.1rem;
+            font-weight: 600;
+        }
+
+        .stat-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .stat-item:last-child {
+            border-bottom: none;
+        }
+
+        .stat-label {
+            color: rgba(255, 255, 255, 0.8);
+            font-weight: 500;
+        }
+
+        .stat-value {
+            color: rgba(255, 255, 255, 0.9);
+            font-weight: 600;
+            background: var(--primary-gradient);
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.9rem;
+        }
+
+        /* 批量数据输入样式 */
+        #pieDataInput {
+            font-family: 'Courier New', monospace;
+            font-size: 0.9rem;
+            min-height: 100px;
+        }
+
+        /* 颜色指示器 */
+        .color-indicator {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 8px;
+            border: 2px solid rgba(255, 255, 255, 0.8);
+        }
+
+        /* 交互式饼图特定样式 */
+        .slice-input {
+            transition: all 0.3s ease;
+        }
+
+        .slice-input:focus {
+            border-color: var(--accent-gradient);
+            box-shadow: 0 0 0 2px rgba(79, 172, 254, 0.2);
+        }
+
+        .pie-statistics {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 12px;
+            padding: 15px;
+            margin-top: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .pie-statistics h3 {
+            color: rgba(255, 255, 255, 0.9);
+            margin-bottom: 15px;
+            font-size: 1.1rem;
+            font-weight: 600;
+        }
+
+        .stat-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .stat-item:last-child {
+            border-bottom: none;
+        }
+
+        .stat-label {
+            color: rgba(255, 255, 255, 0.8);
+            font-weight: 500;
+        }
+
+        .stat-value {
+            color: rgba(255, 255, 255, 0.9);
+            font-weight: 600;
+            background: var(--primary-gradient);
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.9rem;
+        }
+
+        /* 批量数据输入样式 */
+        #pieDataInput {
+            font-family: 'Courier New', monospace;
+            font-size: 0.9rem;
+            min-height: 100px;
+        }
+
+        /* 颜色指示器 */
+        .color-indicator {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 8px;
+            border: 2px solid rgba(255, 255, 255, 0.8);
+        }
+
+        /* 响应式设计 */
+        @media (max-width: 768px) {
+            .container {
+                padding: 15px;
+            }
+            
+            .header h1 {
+                font-size: 2.2rem;
+            }
+            
+            .nav-tabs {
+                gap: 8px;
+            }
+            
+            .nav-tab {
+                padding: 10px 16px;
+                font-size: 0.9rem;
+            }
+            
+            .content-area {
+                padding: 25px;
+            }
+            
+            .chart-container {
+                height: 300px;
+                padding: 15px;
+            }
+            
+            .control-group {
+                grid-template-columns: 1fr;
+            }
+            
+            .button-group {
+                flex-direction: column;
+                align-items: center;
+            }
+            
+            button {
+                width: 100%;
+                max-width: 200px;
+            }
+        }
+
+        /* 滚动条样式 */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--primary-gradient);
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--secondary-gradient);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📊 单页切换可视化仪表板</h1>
+            <p>点击标签切换不同图表，支持数据编辑和下载</p>
+        </div>
+
+        <!-- 导航标签 -->
+        <div class="nav-tabs">
+            <div class="nav-tab active" data-tab="trig">📐 三角函数</div>
+            <div class="nav-tab" data-tab="pie">🥧 饼图分析</div>
+            <div class="nav-tab" data-tab="bar">📈 柱状图</div>
+            <div class="nav-tab" data-tab="scatter">🔍 散点图</div>
+            <div class="nav-tab" data-tab="line">📊 折线图</div>
+            <div class="nav-tab" data-tab="d3">🎯 D3可视化</div>
+        </div>
+
+        <!-- 内容区域 -->
+        <div class="content-area">
+            <!-- 三角函数页面 -->
+            <div class="chart-page active" id="trig-page">
+                <h2 class="chart-title">📐 三角函数可视化</h2>
+                
+                <div class="control-panel">
+                    <div class="control-group">
+                        <div class="control-item">
+                            <label for="trigFunction">函数类型:</label>
+                            <select id="trigFunction">
+                                <option value="sin">正弦函数 sin(x)</option>
+                                <option value="cos">余弦函数 cos(x)</option>
+                                <option value="tan">正切函数 tan(x)</option>
+                                <option value="sinh">双曲正弦 sinh(x)</option>
+                                <option value="cosh">双曲余弦 cosh(x)</option>
+                            </select>
+                        </div>
+                        <div class="control-item">
+                            <label for="amplitude">振幅: <span id="amplitudeValue">1</span></label>
+                            <input type="range" id="amplitude" min="0.1" max="5" step="0.1" value="1">
+                        </div>
+                        <div class="control-item">
+                            <label for="frequency">频率: <span id="frequencyValue">1</span></label>
+                            <input type="range" id="frequency" min="0.1" max="3" step="0.1" value="1">
+                        </div>
+                        <div class="control-item">
+                            <label for="phase">相位: <span id="phaseValue">0</span></label>
+                            <input type="range" id="phase" min="0" max="6.28" step="0.1" value="0">
+                        </div>
+                    </div>
+                    
+                    <div class="control-group">
+                        <div class="control-item">
+                            <label for="trigXRange">X轴范围:</label>
+                            <input type="range" id="trigXRange" min="1" max="10" step="0.5" value="4">
+                            <span id="trigXRangeValue">4π</span>
+                        </div>
+                        <div class="control-item">
+                            <label for="trigResolution">分辨率:</label>
+                            <select id="trigResolution">
+                                <option value="0.05">高精度 (0.05)</option>
+                                <option value="0.1" selected>标准 (0.1)</option>
+                                <option value="0.2">低精度 (0.2)</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="chart-container">
+                    <canvas id="trigChart"></canvas>
+                </div>
+
+                <div class="button-group">
+                    <button id="updateTrigData">更新函数</button>
+                    <button id="animateWave" class="secondary">波形动画</button>
+                    <button id="addHarmonic" class="secondary">添加谐波</button>
+                    <button id="resetTrig" class="secondary">重置参数</button>
+                    <button id="downloadTrig" class="success">下载图表</button>
+                </div>
+            </div>
+
+            <!-- 饼图页面 -->
+            <div class="chart-page" id="pie-page">
+                <h2 class="chart-title">🥧 交互式数据占比分析饼图</h2>
+                
+                <div class="control-panel">
+                    <div class="control-group">
+                        <div class="control-item">
+                            <label for="pieDataType">数据类型:</label>
+                            <select id="pieDataType">
+                                <option value="sales">销售占比</option>
+                                <option value="expense">支出占比</option>
+                                <option value="user">用户分布</option>
+                                <option value="category">产品分类</option>
+                                <option value="custom">自定义数据</option>
+                            </select>
+                        </div>
+                        <div class="control-item">
+                            <label for="pieSlicesCount">扇区数量:</label>
+                            <input type="number" id="pieSlicesCount" min="2" max="12" value="6">
+                        </div>
+                        <div class="control-item">
+                            <label for="pieAnimation">动画效果:</label>
+                            <select id="pieAnimation">
+                                <option value="smooth">平滑动画</option>
+                                <option value="bounce">弹性动画</option>
+                                <option value="none">无动画</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div class="control-group" id="pieDataControls">
+                        <!-- 动态生成的扇区数据输入框 -->
+                    </div>
+                    
+                    <div class="control-group">
+                        <div class="control-item">
+                            <label for="pieDataInput">批量数据输入 (JSON格式):</label>
+                            <textarea id="pieDataInput" placeholder='例如: {"labels": ["A", "B", "C"], "data": [30, 40, 30]}'></textarea>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="chart-container">
+                    <canvas id="pieChart"></canvas>
+                </div>
+
+                <div class="button-group">
+                    <button id="updatePieData">更新数据</button>
+                    <button id="addSlice" class="secondary">添加扇区</button>
+                    <button id="removeSlice" class="secondary">删除扇区</button>
+                    <button id="randomizePie" class="secondary">随机数据</button>
+                    <button id="resetPie" class="secondary">重置数据</button>
+                    <button id="downloadPie" class="success">下载饼图</button>
+                </div>
+                
+                <div class="control-panel" style="margin-top: 20px;">
+                    <h3 style="color: rgba(255, 255, 255, 0.9); margin-bottom: 15px;">📊 实时数据统计</h3>
+                    <div class="control-group">
+                        <div class="control-item">
+                            <label>总数据量: <span id="totalValue">0</span></label>
+                        </div>
+                        <div class="control-item">
+                            <label>扇区数量: <span id="sliceCount">0</span></label>
+                        </div>
+                        <div class="control-item">
+                            <label>最大扇区: <span id="maxSlice">-</span></label>
+                        </div>
+                        <div class="control-item">
+                            <label>最小扇区: <span id="minSlice">-</span></label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 其他图表页面结构类似，这里省略详细代码 -->
+            <div class="chart-page" id="bar-page">
+                <h2 class="chart-title">📈 柱状图分析</h2>
+                <div class="chart-container">
+                    <canvas id="barChart"></canvas>
+                </div>
+                <div class="button-group">
+                    <button id="downloadBar" class="success">下载柱状图</button>
+                </div>
+            </div>
+
+            <div class="chart-page" id="scatter-page">
+                <h2 class="chart-title">🔍 散点图分析</h2>
+                <div class="chart-container">
+                    <canvas id="scatterChart"></canvas>
+                </div>
+                <div class="button-group">
+                    <button id="downloadScatter" class="success">下载散点图</button>
+                </div>
+            </div>
+
+            <div class="chart-page" id="line-page">
+                <h2 class="chart-title">📊 折线图分析</h2>
+                <div class="chart-container">
+                    <canvas id="lineChart"></canvas>
+                </div>
+                <div class="button-group">
+                    <button id="downloadLine" class="success">下载折线图</button>
+                </div>
+            </div>
+
+            <div class="chart-page" id="d3-page">
+                <h2 class="chart-title">🎯 D3.js 高级可视化</h2>
+                <div class="chart-container">
+                    <div id="d3Visualization"></div>
+                </div>
+                <div class="button-group">
+                    <button id="downloadD3" class="success">下载D3图表</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="footer">
+            <p>© 2024 单页切换可视化仪表板 | 支持数据编辑和图表下载</p>
+        </div>
+    </div>
+
+    <script>
+        // 页面切换功能
+        document.addEventListener('DOMContentLoaded', function() {
+            // 初始化页面
+            document.body.style.opacity = '0';
+            setTimeout(() => {
+                document.body.style.transition = 'opacity 0.8s ease';
+                document.body.style.opacity = '1';
+            }, 100);
+
+            // 标签切换事件
+            document.querySelectorAll('.nav-tab').forEach(tab => {
+                tab.addEventListener('click', function() {
+                    // 移除所有激活状态
+                    document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+                    document.querySelectorAll('.chart-page').forEach(page => page.classList.remove('active'));
+                    
+                    // 添加当前激活状态
+                    this.classList.add('active');
+                    const tabId = this.getAttribute('data-tab');
+                    document.getElementById(tabId + '-page').classList.add('active');
+                    
+                    // 初始化对应图表
+                    initializeChart(tabId);
+                });
+            });
+
+            // 初始化第一个图表
+            initializeChart('pie');
+        });
+
+        // 图表初始化函数
+        function initializeChart(type) {
+            switch(type) {
+                case 'pie':
+                    initializePieChart();
+                    break;
+                case 'trig':
+                    initializeTrigChart();
+                    break;
+                case 'bar':
+                    initializeBarChart();
+                    break;
+                case 'scatter':
+                    initializeScatterChart();
+                    break;
+                case 'line':
+                    initializeLineChart();
+                    break;
+                case 'd3':
+                    initializeD3Visualization();
+                    break;
+            }
+        }
+
+        // 交互式饼图初始化
+        function initializePieChart() {
+            const ctx = document.getElementById('pieChart').getContext('2d');
+            
+            // 生成初始数据输入控件
+            generatePieDataControls(6);
+            
+            // 扩展颜色方案
+            const pieColors = [
+                'rgba(255, 99, 132, 0.8)',
+                'rgba(54, 162, 235, 0.8)',
+                'rgba(255, 206, 86, 0.8)',
+                'rgba(75, 192, 192, 0.8)',
+                'rgba(153, 102, 255, 0.8)',
+                'rgba(255, 159, 64, 0.8)',
+                'rgba(199, 199, 199, 0.8)',
+                'rgba(83, 102, 255, 0.8)',
+                'rgba(40, 159, 64, 0.8)',
+                'rgba(210, 99, 132, 0.8)',
+                'rgba(75, 192, 192, 0.8)',
+                'rgba(220, 159, 64, 0.8)'
+            ];
+
+            const pieData = {
+                labels: ['产品A', '产品B', '产品C', '产品D', '产品E', '产品F'],
+                datasets: [{
+                    data: [25, 20, 15, 12, 10, 18],
+                    backgroundColor: pieColors.slice(0, 6),
+                    borderColor: 'rgba(255, 255, 255, 0.9)',
+                    borderWidth: 2,
+                    hoverOffset: 15,
+                    hoverBorderWidth: 3
+                }]
+            };
+
+            window.pieChart = new Chart(ctx, {
+                type: 'pie',
+                data: pieData,
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: {
+                        animateRotate: true,
+                        animateScale: true,
+                        duration: 1000,
+                        easing: 'easeOutQuart'
+                    },
+                    plugins: {
+                        legend: {
+                            position: 'right',
+                            labels: {
+                                color: 'rgba(255, 255, 255, 0.9)',
+                                font: { size: 12 },
+                                padding: 20,
+                                usePointStyle: true
+                            }
+                        },
+                        tooltip: {
+                            backgroundColor: 'rgba(0, 0, 0, 0.8)',
+                            titleColor: '#ffffff',
+                            bodyColor: '#ffffff',
+                            borderColor: 'rgba(255, 255, 255, 0.3)',
+                            borderWidth: 1,
+                            cornerRadius: 8,
+                            callbacks: {
+                                label: function(context) {
+                                    const label = context.label || '';
+                                    const value = context.parsed;
+                                    const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                                    const percentage = Math.round((value / total) * 100);
+                                    return `${label}: ${value} (${percentage}%)`;
+                                }
+                            }
+                        }
+                    },
+                    interaction: {
+                        mode: 'nearest',
+                        intersect: true
+                    },
+                    elements: {
+                        arc: {
+                            borderWidth: 2,
+                            hoverBorderWidth: 4
+                        }
+                    }
+                }
+            });
+
+            // 更新统计信息
+            updatePieStatistics();
+            
+            // 饼图交互功能
+            setupPieInteractions();
+        }
+
+        // 三角函数图初始化
+        function initializeTrigChart() {
+            const ctx = document.getElementById('trigChart').getContext('2d');
+            
+            function generateTrigData(func, amplitude, frequency, phase) {
+                const data = [];
+                const labels = [];
+                const step = 0.1;
+                
+                for (let x = -Math.PI * 2; x <= Math.PI * 2; x += step) {
+                    let y;
+                    switch(func) {
+                        case 'sin':
+                            y = amplitude * Math.sin(frequency * x + phase);
+                            break;
+                        case 'cos':
+                            y = amplitude * Math.cos(frequency * x + phase);
+                            break;
+                        case 'tan':
+                            y = amplitude * Math.tan(frequency * x + phase);
+                            if (Math.abs(y) > 10) y = y > 0 ? 10 : -10;
+                            break;
+                        case 'sinh':
+                            y = amplitude * Math.sinh(frequency * x + phase);
+                            break;
+                        case 'cosh':
+                            y = amplitude * Math.cosh(frequency * x + phase);
+                            break;
+                        default:
+                            y = amplitude * Math.sin(frequency * x + phase);
+                    }
+                    data.push(y);
+                    labels.push(x.toFixed(1));
+                }
+                
+                return { data, labels };
+            }
+
+            const trigData = generateTrigData('sin', 1, 1, 0);
+            
+            window.trigChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: trigData.labels,
+                    datasets: [{
+                        label: 'sin(x)',
+                        data: trigData.data,
+                        borderColor: 'rgba(75, 192, 192, 0.8)',
+                        backgroundColor: 'rgba(75, 192, 192, 0.1)',
+                        borderWidth: 3,
+                        fill: true,
+                        tension: 0.4,
+                        pointRadius: 0,
+                        pointHoverRadius: 5
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: {
+                        duration: 1000,
+                        easing: 'easeOutQuart'
+                    },
+                    plugins: {
+                        legend: {
+                            labels: {
+                                color: 'rgba(255, 255, 255, 0.9)',
+                                font: { size: 12 }
+                            }
+                        },
+                        tooltip: {
+                            mode: 'index',
+                            intersect: false,
+                            backgroundColor: 'rgba(0, 0, 0, 0.7)',
+                            titleColor: '#ffffff',
+                            bodyColor: '#ffffff'
+                        }
+                    },
+                    scales: {
+                        x: {
+                            title: {
+                                display: true,
+                                text: 'x (弧度)',
+                                color: 'rgba(255, 255, 255, 0.8)'
+                            },
+                            grid: { color: 'rgba(255, 255, 255, 0.1)' },
+                            ticks: { color: 'rgba(255, 255, 255, 0.8)' }
+                        },
+                        y: {
+                            title: {
+                                display: true,
+                                text: 'f(x)',
+                                color: 'rgba(255, 255, 255, 0.8)'
+                            },
+                            grid: { color: 'rgba(255, 255, 255, 0.1)' },
+                            ticks: { color: 'rgba(255, 255, 255, 0.8)' }
+                        }
+                    }
+                }
+            });
+
+            // 三角函数交互功能
+            setupTrigInteractions();
+        }
+
+        // 生成饼图数据输入控件
+        function generatePieDataControls(count) {
+            const container = document.getElementById('pieDataControls');
+            container.innerHTML = '';
+            
+            // 扩展颜色方案
+            const pieColors = [
+                'rgba(255, 99, 132, 0.8)',
+                'rgba(54, 162, 235, 0.8)',
+                'rgba(255, 206, 86, 0.8)',
+                'rgba(75, 192, 192, 0.8)',
+                'rgba(153, 102, 255, 0.8)',
+                'rgba(255, 159, 64, 0.8)',
+                'rgba(199, 199, 199, 0.8)',
+                'rgba(83, 102, 255, 0.8)',
+                'rgba(40, 159, 64, 0.8)',
+                'rgba(210, 99, 132, 0.8)',
+                'rgba(75, 192, 192, 0.8)',
+                'rgba(220, 159, 64, 0.8)'
+            ];
+            
+            for (let i = 0; i < count; i++) {
+                const controlGroup = document.createElement('div');
+                controlGroup.className = 'control-group';
+                controlGroup.innerHTML = `
+                    <div class="control-item">
+                        <label for="pieLabel${i}" style="display: flex; align-items: center; gap: 8px;">
+                            <span style="display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: ${pieColors[i]}; border: 2px solid rgba(255,255,255,0.8);"></span>
+                            扇区 ${i+1} 名称:
+                        </label>
+                        <input type="text" id="pieLabel${i}" value="扇区 ${i+1}" placeholder="输入扇区名称" class="slice-input">
+                    </div>
+                    <div class="control-item">
+                        <label for="pieValue${i}">扇区 ${i+1} 值:</label>
+                        <input type="number" id="pieValue${i}" value="${Math.floor(Math.random() * 30) + 10}" min="1" max="100" class="slice-input">
+                    </div>
+                `;
+                container.appendChild(controlGroup);
+            }
+            
+            // 为输入框添加实时更新监听
+            setTimeout(() => {
+                for (let i = 0; i < count; i++) {
+                    const labelInput = document.getElementById(`pieLabel${i}`);
+                    const valueInput = document.getElementById(`pieValue${i}`);
+                    
+                    if (labelInput && valueInput) {
+                        labelInput.addEventListener('input', debounce(updatePieChartFromControls, 300));
+                        valueInput.addEventListener('input', debounce(updatePieChartFromControls, 300));
+                    }
+                }
+            }, 100);
+        }
+
+        // 从控件更新饼图数据
+        function updatePieChartFromControls() {
+            const count = parseInt(document.getElementById('pieSlicesCount').value);
+            const labels = [];
+            const data = [];
+            
+            // 扩展颜色方案
+            const pieColors = [
+                'rgba(255, 99, 132, 0.8)',
+                'rgba(54, 162, 235, 0.8)',
+                'rgba(255, 206, 86, 0.8)',
+                'rgba(75, 192, 192, 0.8)',
+                'rgba(153, 102, 255, 0.8)',
+                'rgba(255, 159, 64, 0.8)',
+                'rgba(199, 199, 199, 0.8)',
+                'rgba(83, 102, 255, 0.8)',
+                'rgba(40, 159, 64, 0.8)',
+                'rgba(210, 99, 132, 0.8)',
+                'rgba(75, 192, 192, 0.8)',
+                'rgba(220, 159, 64, 0.8)'
+            ];
+            
+            for (let i = 0; i < count; i++) {
+                const labelInput = document.getElementById(`pieLabel${i}`);
+                const valueInput = document.getElementById(`pieValue${i}`);
+                
+                if (labelInput && valueInput) {
+                    labels.push(labelInput.value || `扇区 ${i+1}`);
+                    data.push(parseInt(valueInput.value) || 10);
+                }
+            }
+            
+            window.pieChart.data.labels = labels;
+            window.pieChart.data.datasets[0].data = data;
+            window.pieChart.data.datasets[0].backgroundColor = pieColors.slice(0, count);
+            window.pieChart.update('active');
+            
+            // 更新统计信息
+            updatePieStatistics();
+        }
+
+        // 更新饼图动画效果
+        function updatePieAnimation(animationType) {
+            const chart = window.pieChart;
+            
+            switch(animationType) {
+                case 'smooth':
+                    chart.options.animation = {
+                        animateRotate: true,
+                        animateScale: true,
+                        duration: 1000,
+                        easing: 'easeOutQuart'
+                    };
+                    break;
+                case 'bounce':
+                    chart.options.animation = {
+                        animateRotate: true,
+                        animateScale: true,
+                        duration: 1500,
+                        easing: 'easeOutBounce'
+                    };
+                    break;
+                case 'none':
+                    chart.options.animation = false;
+                    break;
+                default:
+                    chart.options.animation = {
+                        animateRotate: true,
+                        animateScale: true,
+                        duration: 1000,
+                        easing: 'easeOutQuart'
+                    };
+            }
+            
+            chart.update('active');
+        }
+
+        // 更新饼图统计信息
+        function updatePieStatistics() {
+            const data = window.pieChart.data.datasets[0].data;
+            const total = data.reduce((sum, value) => sum + value, 0);
+            const maxValue = Math.max(...data);
+            const minValue = Math.min(...data);
+            const maxIndex = data.indexOf(maxValue);
+            const minIndex = data.indexOf(minValue);
+            
+            document.getElementById('totalValue').textContent = total;
+            document.getElementById('sliceCount').textContent = data.length;
+            document.getElementById('maxSlice').textContent = `${window.pieChart.data.labels[maxIndex]}: ${maxValue} (${Math.round((maxValue/total)*100)}%)`;
+            document.getElementById('minSlice').textContent = `${window.pieChart.data.labels[minIndex]}: ${minValue} (${Math.round((minValue/total)*100)}%)`;
+        }
+
+        // 防抖函数
+        function debounce(func, wait) {
+            let timeout;
+            return function executedFunction(...args) {
+                const later = () => {
+                    clearTimeout(timeout);
+                    func(...args);
+                };
+                clearTimeout(timeout);
+                timeout = setTimeout(later, wait);
+            };
+        }
+
+        // 实时数据监控
+        function setupRealTimeMonitoring() {
+            // 监听所有输入框的变化
+            const inputs = document.querySelectorAll('.slice-input');
+            inputs.forEach(input => {
+                input.addEventListener('input', debounce(updatePieStatistics, 200));
+            });
+        }
+
+        // 应用扇子展开效果
+        function applyFanEffect(effectType) {
+            const chart = window.pieChart;
+            
+            switch(effectType) {
+                case 'fan':
+                    // 扇子展开效果
+                    chart.options.animation = {
+                        animateRotate: true,
+                        animateScale: true,
+                        duration: 2000,
+                        easing: 'easeOutBounce'
+                    };
+                    chart.options.elements.arc.borderWidth = 3;
+                    chart.options.elements.arc.hoverBorderWidth = 6;
+                    break;
+                    
+                case 'spiral':
+                    // 螺旋展开效果
+                    chart.options.animation = {
+                        animateRotate: true,
+                        animateScale: true,
+                        duration: 1500,
+                        easing: 'easeInOutCubic'
+                    };
+                    chart.options.elements.arc.borderWidth = 2;
+                    break;
+                    
+                case 'cascade':
+                    // 瀑布展开效果
+                    chart.options.animation = {
+                        animateRotate: true,
+                        animateScale: true,
+                        duration: 1800,
+                        easing: 'easeOutQuart'
+                    };
+                    chart.options.elements.arc.borderWidth = 4;
+                    break;
+                    
+                default:
+                    // 默认效果
+                    chart.options.animation = {
+                        animateRotate: true,
+                        animateScale: true,
+                        duration: 1000,
+                        easing: 'easeOutQuart'
+                    };
+                    chart.options.elements.arc.borderWidth = 2;
+            }
+            
+            chart.update('active');
+        }
+
+        // 获取扇子效果文本
+        function getFanEffectText(effectType) {
+            const effects = {
+                'none': '无效果',
+                'fan': '扇子展开效果',
+                'spiral': '螺旋展开效果',
+                'cascade': '瀑布展开效果'
+            };
+            return effects[effectType] || effectType;
+        }
+
+        // 生成饼图数据输入控件
+        function generatePieDataControls(count) {
+            const container = document.getElementById('pieDataControls');
+            container.innerHTML = '';
+            
+            // 扩展颜色方案
+            const pieColors = [
+                'rgba(255, 99, 132, 0.8)',
+                'rgba(54, 162, 235, 0.8)',
+                'rgba(255, 206, 86, 0.8)',
+                'rgba(75, 192, 192, 0.8)',
+                'rgba(153, 102, 255, 0.8)',
+                'rgba(255, 159, 64, 0.8)',
+                'rgba(199, 199, 199, 0.8)',
+                'rgba(83, 102, 255, 0.8)',
+                'rgba(40, 159, 64, 0.8)',
+                'rgba(210, 99, 132, 0.8)',
+                'rgba(75, 192, 192, 0.8)',
+                'rgba(220, 159, 64, 0.8)'
+            ];
+            
+            for (let i = 0; i < count; i++) {
+                const controlGroup = document.createElement('div');
+                controlGroup.className = 'control-group';
+                controlGroup.innerHTML = `
+                    <div class="control-item">
+                        <label for="pieLabel${i}" style="display: flex; align-items: center; gap: 8px;">
+                            <span style="display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: ${pieColors[i]}; border: 2px solid rgba(255,255,255,0.8);"></span>
+                            扇区 ${i+1} 名称:
+                        </label>
+                        <input type="text" id="pieLabel${i}" value="扇区 ${i+1}" placeholder="输入扇区名称" class="slice-input">
+                    </div>
+                    <div class="control-item">
+                        <label for="pieValue${i}">扇区 ${i+1} 值:</label>
+                        <input type="number" id="pieValue${i}" value="${Math.floor(Math.random() * 30) + 10}" min="1" max="100" class="slice-input">
+                    </div>
+                `;
+                container.appendChild(controlGroup);
+            }
+            
+            // 为输入框添加实时更新监听
+            setTimeout(() => {
+                for (let i = 0; i < count; i++) {
+                    const labelInput = document.getElementById(`pieLabel${i}`);
+                    const valueInput = document.getElementById(`pieValue${i}`);
+                    
+                    if (labelInput && valueInput) {
+                        labelInput.addEventListener('input', debounce(updatePieChartFromControls, 300));
+                        valueInput.addEventListener('input', debounce(updatePieChartFromControls, 300));
+                    }
+                }
+            }, 100);
+        }
+
+        // 从控件更新饼图数据
+        function updatePieChartFromControls() {
+            const count = parseInt(document.getElementById('pieSlicesCount').value);
+            const labels = [];
+            const data = [];
+            
+            // 扩展颜色方案
+            const pieColors = [
+                'rgba(255, 99, 132, 0.8)',
+                'rgba(54, 162, 235, 0.8)',
+                'rgba(255, 206, 86, 0.8)',
+                'rgba(75, 192, 192, 0.8)',
+                'rgba(153, 102, 255, 0.8)',
+                'rgba(255, 159, 64, 0.8)',
+                'rgba(199, 199, 199, 0.8)',
+                'rgba(83, 102, 255, 0.8)',
+                'rgba(40, 159, 64, 0.8)',
+                'rgba(210, 99, 132, 0.8)',
+                'rgba(75, 192, 192, 0.8)',
+                'rgba(220, 159, 64, 0.8)'
+            ];
+            
+            for (let i = 0; i < count; i++) {
+                const labelInput = document.getElementById(`pieLabel${i}`);
+                const valueInput = document.getElementById(`pieValue${i}`);
+                
+                if (labelInput && valueInput) {
+                    labels.push(labelInput.value || `扇区 ${i+1}`);
+                    data.push(parseInt(valueInput.value) || 10);
+                }
+            }
+            
+            window.pieChart.data.labels = labels;
+            window.pieChart.data.datasets[0].data = data;
+            window.pieChart.data.datasets[0].backgroundColor = pieColors.slice(0, count);
+            window.pieChart.update('active');
+            
+            // 更新统计信息
+            updatePieStatistics();
+        }
+
+        // 更新饼图动画效果
+        function updatePieAnimation(animationType) {
+            const chart = window.pieChart;
+            
+            switch(animationType) {
+                case 'smooth':
+                    chart.options.animation = {
+                        animateRotate: true,
+                        animateScale: true,
+                        duration: 1000,
+                        easing: 'easeOutQuart'
+                    };
+                    break;
+                case 'bounce':
+                    chart.options.animation = {
+                        animateRotate: true,
+                        animateScale: true,
+                        duration: 1500,
+                        easing: 'easeOutBounce'
+                    };
+                    break;
+                case 'none':
+                    chart.options.animation = false;
+                    break;
+                default:
+                    chart.options.animation = {
+                        animateRotate: true,
+                        animateScale: true,
+                        duration: 1000,
+                        easing: 'easeOutQuart'
+                    };
+            }
+            
+            chart.update('active');
+        }
+
+        // 更新饼图统计信息
+        function updatePieStatistics() {
+            const data = window.pieChart.data.datasets[0].data;
+            const total = data.reduce((sum, value) => sum + value, 0);
+            const maxValue = Math.max(...data);
+            const minValue = Math.min(...data);
+            const maxIndex = data.indexOf(maxValue);
+            const minIndex = data.indexOf(minValue);
+            
+            document.getElementById('totalValue').textContent = total;
+            document.getElementById('sliceCount').textContent = data.length;
+            document.getElementById('maxSlice').textContent = `${window.pieChart.data.labels[maxIndex]}: ${maxValue} (${Math.round((maxValue/total)*100)}%)`;
+            document.getElementById('minSlice').textContent = `${window.pieChart.data.labels[minIndex]}: ${minValue} (${Math.round((minValue/total)*100)}%)`;
+        }
+
+        // 防抖函数
+        function debounce(func, wait) {
+            let timeout;
+            return function executedFunction(...args) {
+                const later = () => {
+                    clearTimeout(timeout);
+                    func(...args);
+                };
+                clearTimeout(timeout);
+                timeout = setTimeout(later, wait);
+            };
+        }
+
+        // 实时数据监控
+        function setupRealTimeMonitoring() {
+            // 监听所有输入框的变化
+            const inputs = document.querySelectorAll('.slice-input');
+            inputs.forEach(input => {
+                input.addEventListener('input', debounce(updatePieStatistics, 200));
+            });
+        }
+
+        // 应用扇子展开效果
+        function applyFanEffect(effectType) {
+            const chart = window.pieChart;
+            
+            switch(effectType) {
+                case 'fan':
+                    // 扇子展开效果
+                    chart.options.animation = {
+                        animateRotate: true,
+                        animateScale: true,
+                        duration: 2000,
+                        easing: 'easeOutBounce'
+                    };
+                    chart.options.elements.arc.borderWidth = 3;
+                    chart.options.elements.arc.hoverBorderWidth = 6;
+                    break;
+                    
+                case 'spiral':
+                    // 螺旋展开效果
+                    chart.options.animation = {
+                        animateRotate: true,
+                        animateScale: true,
+                        duration: 1500,
+                        easing: 'easeInOutCubic'
+                    };
+                    chart.options.elements.arc.borderWidth = 2;
+                    break;
+                    
+                case 'cascade':
+                    // 瀑布展开效果
+                    chart.options.animation = {
+                        animateRotate: true,
+                        animateScale: true,
+                        duration: 1800,
+                        easing: 'easeOutQuart'
+                    };
+                    chart.options.elements.arc.borderWidth = 4;
+                    break;
+                    
+                default:
+                    // 默认效果
+                    chart.options.animation = {
+                        animateRotate: true,
+                        animateScale: true,
+                        duration: 1000,
+                        easing: 'easeOutQuart'
+                    };
+                    chart.options.elements.arc.borderWidth = 2;
+            }
+            
+            chart.update('active');
+        }
+
+        // 获取扇子效果文本
+        function getFanEffectText(effectType) {
+            const effects = {
+                'none': '无效果',
+                'fan': '扇子展开效果',
+                'spiral': '螺旋展开效果',
+                'cascade': '瀑布展开效果'
+            };
+            return effects[effectType] || effectType;
+        }
+
+        // 交互式饼图功能
+        function setupPieInteractions() {
+            // 扇区数量变化
+            document.getElementById('pieSlicesCount').addEventListener('change', function(e) {
+                const count = parseInt(e.target.value);
+                if (count >= 2 && count <= 12) {
+                    generatePieDataControls(count);
+                    updatePieChartFromControls();
+                    showNotification(`已设置${count}个扇区`, 'info');
+                }
+            });
+
+            // 数据类型切换
+            document.getElementById('pieDataType').addEventListener('change', function(e) {
+                const type = e.target.value;
+                const dataSets = {
+                    'sales': { labels: ['产品A', '产品B', '产品C', '产品D', '产品E', '产品F'], data: [25, 20, 15, 12, 10, 18] },
+                    'expense': { labels: ['研发', '营销', '运营', '行政', '其他'], data: [35, 25, 20, 12, 8] },
+                    'user': { labels: ['新用户', '活跃用户', '沉默用户', '流失用户'], data: [40, 35, 15, 10] },
+                    'category': { labels: ['电子产品', '服装', '食品', '家居', '图书'], data: [30, 25, 20, 15, 10] },
+                    'custom': { labels: ['自定义1', '自定义2', '自定义3', '自定义4'], data: [25, 25, 25, 25] }
+                };
+                
+                const data = dataSets[type] || dataSets['sales'];
+                
+                // 更新扇区数量
+                document.getElementById('pieSlicesCount').value = data.labels.length;
+                generatePieDataControls(data.labels.length);
+                
+                // 填充数据
+                data.labels.forEach((label, index) => {
+                    document.getElementById(`pieLabel${index}`).value = label;
+                    document.getElementById(`pieValue${index}`).value = data.data[index];
+                });
+                
+                updatePieChartFromControls();
+                showNotification(`已切换到${getPieDataTypeText(type)}数据`, 'info');
+            });
+
+            // 动画效果切换
+            document.getElementById('pieAnimation').addEventListener('change', function(e) {
+                const animationType = e.target.value;
+                updatePieAnimation(animationType);
+                showNotification(`已切换到${animationType === 'none' ? '无动画' : animationType + '效果'}`, 'info');
+            });
+
+            // 更新数据按钮
+            document.getElementById('updatePieData').addEventListener('click', function() {
+                updatePieChartFromControls();
+                showNotification('饼图数据已更新', 'success');
+            });
+
+            // 添加扇区
+            document.getElementById('addSlice').addEventListener('click', function() {
+                const currentCount = parseInt(document.getElementById('pieSlicesCount').value);
+                if (currentCount < 12) {
+                    document.getElementById('pieSlicesCount').value = currentCount + 1;
+                    generatePieDataControls(currentCount + 1);
+                    updatePieChartFromControls();
+                    showNotification('已添加扇区', 'success');
+                } else {
+                    showNotification('最多只能有12个扇区', 'info');
+                }
+            });
+
+            // 删除扇区
+            document.getElementById('removeSlice').addEventListener('click', function() {
+                const currentCount = parseInt(document.getElementById('pieSlicesCount').value);
+                if (currentCount > 2) {
+                    document.getElementById('pieSlicesCount').value = currentCount - 1;
+                    generatePieDataControls(currentCount - 1);
+                    updatePieChartFromControls();
+                    showNotification('已删除扇区', 'success');
+                } else {
+                    showNotification('最少需要2个扇区', 'info');
+                }
+            });
+
+            // 随机数据
+            document.getElementById('randomizePie').addEventListener('click', function() {
+                const count = parseInt(document.getElementById('pieSlicesCount').value);
+                
+                for (let i = 0; i < count; i++) {
+                    const valueInput = document.getElementById(`pieValue${i}`);
+                    if (valueInput) {
+                        valueInput.value = Math.floor(Math.random() * 40) + 10;
+                    }
+                }
+                
+                updatePieChartFromControls();
+                showNotification('已生成随机数据', 'info');
+            });
+
+            // 重置数据
+            document.getElementById('resetPie').addEventListener('click', function() {
+                document.getElementById('pieDataType').value = 'sales';
+                document.getElementById('pieSlicesCount').value = 6;
+                document.getElementById('pieAnimation').value = 'smooth';
+                generatePieDataControls(6);
+                
+                // 重置为默认销售数据
+                const defaultData = { labels: ['产品A', '产品B', '产品C', '产品D', '产品E', '产品F'], data: [25, 20, 15, 12, 10, 18] };
+                defaultData.labels.forEach((label, index) => {
+                    document.getElementById(`pieLabel${index}`).value = label;
+                    document.getElementById(`pieValue${index}`).value = defaultData.data[index];
+                });
+                
+                updatePieChartFromControls();
+                showNotification('饼图数据已重置', 'success');
+            });
+
+            // 批量数据输入
+            document.getElementById('pieDataInput').addEventListener('input', function(e) {
+                try {
+                    const inputData = JSON.parse(e.target.value);
+                    if (inputData.labels && inputData.data && 
+                        inputData.labels.length === inputData.data.length &&
+                        inputData.labels.length >= 2 && inputData.labels.length <= 12) {
+                        
+                        document.getElementById('pieSlicesCount').value = inputData.labels.length;
+                        generatePieDataControls(inputData.labels.length);
+                        
+                        inputData.labels.forEach((label, index) => {
+                            document.getElementById(`pieLabel${index}`).value = label;
+                            document.getElementById(`pieValue${index}`).value = inputData.data[index];
+                        });
+                        
+                        updatePieChartFromControls();
+                        showNotification('批量数据已应用', 'success');
+                    }
+                } catch (error) {
+                    // JSON解析失败，忽略错误
+                }
+            });
+
+            // 下载饼图
+            document.getElementById('downloadPie').addEventListener('click', function() {
+                const canvas = document.getElementById('pieChart');
+                const link = document.createElement('a');
+                link.download = '交互式饼图数据可视化.png';
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+                showNotification('饼图已下载为PNG文件', 'success');
+            });
+
+            // 实时数据监控
+            setupRealTimeMonitoring();
+        }
+
+        // 三角函数交互功能
+        function setupTrigInteractions() {
+            // 函数类型切换
+            document.getElementById('trigFunction').addEventListener('change', function(e) {
+                updateTrigChart();
+                showNotification(`已切换到${getTrigFunctionText(e.target.value)}`, 'info');
+            });
+
+            // 参数滑块交互
+            const trigSliders = ['amplitude', 'frequency', 'phase'];
+            trigSliders.forEach(sliderId => {
+                const slider = document.getElementById(sliderId);
+                const valueDisplay = document.getElementById(sliderId + 'Value');
+                
+                slider.addEventListener('input', function(e) {
+                    valueDisplay.textContent = parseFloat(e.target.value).toFixed(1);
+                    updateTrigChart();
+                });
+            });
+
+            // X轴范围滑块
+            document.getElementById('trigXRange').addEventListener('input', function(e) {
+                const value = parseFloat(e.target.value);
+                document.getElementById('trigXRangeValue').textContent = value + 'π';
+                updateTrigChart();
+            });
+
+            // 分辨率选择
+            document.getElementById('trigResolution').addEventListener('change', function(e) {
+                updateTrigChart();
+                showNotification(`已设置分辨率为${e.target.value}`, 'info');
+            });
+
+            // X轴范围滑块
+            document.getElementById('trigXRange').addEventListener('input', function(e) {
+                const value = parseFloat(e.target.value);
+                document.getElementById('trigXRangeValue').textContent = value + 'π';
+                updateTrigChart();
+            });
+
+            // 分辨率选择
+            document.getElementById('trigResolution').addEventListener('change', function(e) {
+                updateTrigChart();
+                showNotification(`已设置分辨率为${e.target.value}`, 'info');
+            });
+
+            // 更新三角函数参数
+            document.getElementById('updateTrigData').addEventListener('click', function() {
+                updateTrigChart();
+                showNotification('三角函数参数已更新', 'success');
+            });
+
+            // 波形动画
+            let waveAnimation;
+            document.getElementById('animateWave').addEventListener('click', function() {
+                if (waveAnimation) {
+                    clearInterval(waveAnimation);
+                    waveAnimation = null;
+                    this.textContent = '波形动画';
+                    showNotification('波形动画已停止', 'info');
+                } else {
+                    let phase = 0;
+                    waveAnimation = setInterval(() => {
+                        phase += 0.1;
+                        document.getElementById('phase').value = phase % (Math.PI * 2);
+                        document.getElementById('phaseValue').textContent = (phase % (Math.PI * 2)).toFixed(1);
+                        updateTrigChart();
+                    }, 100);
+                    this.textContent = '停止动画';
+                    showNotification('波形动画已启动', 'success');
+                }
+            });
+
+            // 添加谐波
+            let harmonicCount = 0;
+            document.getElementById('addHarmonic').addEventListener('click', function() {
+                harmonicCount++;
+                const colors = [
+                    'rgba(255, 99, 132, 0.6)',
+                    'rgba(54, 162, 235, 0.6)',
+                    'rgba(255, 206, 86, 0.6)',
+                    'rgba(75, 192, 192, 0.6)'
+                ];
+                
+                if (harmonicCount <= 4) {
+                    const func = document.getElementById('trigFunction').value;
+                    const amplitude = parseFloat(document.getElementById('amplitude').value);
+                    const frequency = parseFloat(document.getElementById('frequency').value);
+                    const phase = parseFloat(document.getElementById('phase').value);
+                    
+                    const harmonicData = generateTrigData(func, amplitude * 0.5, frequency * harmonicCount, phase);
+                    
+                    window.trigChart.data.datasets.push({
+                        label: `谐波 ${harmonicCount}`,
+                        data: harmonicData.data,
+                        borderColor: colors[harmonicCount - 1],
+                        backgroundColor: 'transparent',
+                        borderWidth: 2,
+                        tension: 0.4,
+                        pointRadius: 0,
+                        fill: false
+                    });
+                    
+                    window.trigChart.update('active');
+                    showNotification(`已添加第${harmonicCount}次谐波`, 'success');
+                } else {
+                    showNotification('最多只能添加4次谐波', 'info');
+                }
+            });
+
+            // 重置参数
+            document.getElementById('resetTrig').addEventListener('click', function() {
+                document.getElementById('amplitude').value = 1;
+                document.getElementById('frequency').value = 1;
+                document.getElementById('phase').value = 0;
+                
+                document.getElementById('amplitudeValue').textContent = '1';
+                document.getElementById('frequencyValue').textContent = '1';
+                document.getElementById('phaseValue').textContent = '0';
+                
+                // 清除谐波
+                while (window.trigChart.data.datasets.length > 1) {
+                    window.trigChart.data.datasets.pop();
+                }
+                harmonicCount = 0;
+                
+                updateTrigChart();
+                showNotification('参数已重置', 'info');
+            });
+
+            // 下载三角函数图
+            document.getElementById('downloadTrig').addEventListener('click', function() {
+                const canvas = document.getElementById('trigChart');
+                const link = document.createElement('a');
+                link.download = '三角函数可视化.png';
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+                showNotification('三角函数图已下载为PNG文件', 'success');
+            });
+        }
+
+        // 更新三角函数图表
+        function updateTrigChart() {
+            const func = document.getElementById('trigFunction').value;
+            const amplitude = parseFloat(document.getElementById('amplitude').value);
+            const frequency = parseFloat(document.getElementById('frequency').value);
+            const phase = parseFloat(document.getElementById('phase').value);
+            const xRange = parseFloat(document.getElementById('trigXRange').value);
+            const resolution = parseFloat(document.getElementById('trigResolution').value);
+            
+            const trigData = generateTrigData(func, amplitude, frequency, phase, xRange, resolution);
+            
+            window.trigChart.data.labels = trigData.labels;
+            window.trigChart.data.datasets[0].data = trigData.data;
+            window.trigChart.data.datasets[0].label = getTrigFunctionText(func) + '(x)';
+            
+            // 更新X轴标题
+            window.trigChart.options.scales.x.title.text = `x (${xRange}π 范围)`;
+            
+            window.trigChart.update('active');
+        }
+
+        // 辅助函数
+        function getPieDataTypeText(type) {
+            const types = {
+                'sales': '销售占比',
+                'expense': '支出占比',
+                'user': '用户分布',
+                'category': '产品分类'
+            };
+            return types[type] || type;
+        }
+
+        function getTrigFunctionText(func) {
+            const functions = {
+                'sin': '正弦函数 sin',
+                'cos': '余弦函数 cos',
+                'tan': '正切函数 tan',
+                'sinh': '双曲正弦 sinh',
+                'cosh': '双曲余弦 cosh'
+            };
+            return functions[func] || func;
+        }
+
+        function generateTrigData(func, amplitude, frequency, phase, xRange = 4, resolution = 0.1) {
+            const data = [];
+            const labels = [];
+            const step = resolution;
+            const range = Math.PI * xRange;
+            
+            for (let x = -range; x <= range; x += step) {
+                let y;
+                switch(func) {
+                    case 'sin':
+                        y = amplitude * Math.sin(frequency * x + phase);
+                        break;
+                    case 'cos':
+                        y = amplitude * Math.cos(frequency * x + phase);
+                        break;
+                    case 'tan':
+                        y = amplitude * Math.tan(frequency * x + phase);
+                        if (Math.abs(y) > 10) y = y > 0 ? 10 : -10;
+                        break;
+                    case 'sinh':
+                        y = amplitude * Math.sinh(frequency * x + phase);
+                        break;
+                    case 'cosh':
+                        y = amplitude * Math.cosh(frequency * x + phase);
+                        break;
+                    default:
+                        y = amplitude * Math.sin(frequency * x + phase);
+                }
+                data.push(y);
+                labels.push(x.toFixed(1));
+            }
+            
+            return { data, labels };
+        }
+
+        // 通知系统
+        function showNotification(message, type = 'info') {
+            const notification = document.createElement('div');
+            const bgColor = type === 'success' ? 'var(--success-gradient)' : 
+                           type === 'error' ? 'var(--secondary-gradient)' : 'var(--primary-gradient)';
+            
+            notification.style.cssText = `
+                position: fixed;
+                top: 20px;
+                right: 20px;
+                background: ${bgColor};
+                color: white;
+                padding: 15px 20px;
+                border-radius: 10px;
+                box-shadow: var(--shadow-xl);
+                z-index: 1000;
+                transform: translateX(100%);
+                transition: transform 0.3s ease;
+                max-width: 300px;
+                backdrop-filter: blur(10px);
+                font-weight: 500;
+            `;
+            notification.textContent = message;
+            
+            document.body.appendChild(notification);
+            
+            setTimeout(() => {
+                notification.style.transform = 'translateX(0)';
+            }, 100);
+            
+            setTimeout(() => {
+                notification.style.transform = 'translateX(100%)';
+                setTimeout(() => {
+                    document.body.removeChild(notification);
+                }, 300);
+            }, 3000);
+        }
+
+        // 为后三个图表添加下载功能
+        document.addEventListener('DOMContentLoaded', function() {
+            // 柱状图下载
+            document.getElementById('downloadBar').addEventListener('click', function() {
+                const canvas = document.getElementById('barChart');
+                const link = document.createElement('a');
+                link.download = '柱状图数据可视化.png';
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+                showNotification('柱状图已下载为PNG文件', 'success');
+            });
+
+            // 散点图下载
+            document.getElementById('downloadScatter').addEventListener('click', function() {
+                const canvas = document.getElementById('scatterChart');
+                const link = document.createElement('a');
+                link.download = '散点图数据可视化.png';
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+                showNotification('散点图已下载为PNG文件', 'success');
+            });
+
+            // 折线图下载
+            document.getElementById('downloadLine').addEventListener('click', function() {
+                const canvas = document.getElementById('lineChart');
+                const link = document.createElement('a');
+                link.download = '折线图数据可视化.png';
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+                showNotification('折线图已下载为PNG文件', 'success');
+            });
+
+            // D3图表下载
+            document.getElementById('downloadD3').addEventListener('click', function() {
+                const container = document.getElementById('d3Visualization');
+                const svg = container.querySelector('svg');
+                if (svg) {
+                    const svgData = new XMLSerializer().serializeToString(svg);
+                    const canvas = document.createElement('canvas');
+                    const ctx = canvas.getContext('2d');
+                    const img = new Image();
+                    
+                    img.onload = function() {
+                        canvas.width = img.width;
+                        canvas.height = img.height;
+                        ctx.drawImage(img, 0, 0);
+                        
+                        const link = document.createElement('a');
+                        link.download = 'D3可视化图表.png';
+                        link.href = canvas.toDataURL('image/png');
+                        link.click();
+                        showNotification('D3图表已下载为PNG文件', 'success');
+                    };
+                    
+                    img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svgData)));
+                } else {
+                    showNotification('D3图表未初始化，请先切换到D3页面', 'info');
+                }
+            });
+        });
+
+        // 为后三个图表添加下载功能
+        document.addEventListener('DOMContentLoaded', function() {
+            // 柱状图下载
+            document.getElementById('downloadBar').addEventListener('click', function() {
+                const canvas = document.getElementById('barChart');
+                const link = document.createElement('a');
+                link.download = '柱状图数据可视化.png';
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+                showNotification('柱状图已下载为PNG文件', 'success');
+            });
+
+            // 散点图下载
+            document.getElementById('downloadScatter').addEventListener('click', function() {
+                const canvas = document.getElementById('scatterChart');
+                const link = document.createElement('a');
+                link.download = '散点图数据可视化.png';
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+                showNotification('散点图已下载为PNG文件', 'success');
+            });
+
+            // 折线图下载
+            document.getElementById('downloadLine').addEventListener('click', function() {
+                const canvas = document.getElementById('lineChart');
+                const link = document.createElement('a');
+                link.download = '折线图数据可视化.png';
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+                showNotification('折线图已下载为PNG文件', 'success');
+            });
+
+            // D3图表下载
+            document.getElementById('downloadD3').addEventListener('click', function() {
+                const container = document.getElementById('d3Visualization');
+                const svg = container.querySelector('svg');
+                if (svg) {
+                    const svgData = new XMLSerializer().serializeToString(svg);
+                    const canvas = document.createElement('canvas');
+                    const ctx = canvas.getContext('2d');
+                    const img = new Image();
+                    
+                    img.onload = function() {
+                        canvas.width = img.width;
+                        canvas.height = img.height;
+                        ctx.drawImage(img, 0, 0);
+                        
+                        const link = document.createElement('a');
+                        link.download = 'D3可视化图表.png';
+                        link.href = canvas.toDataURL('image/png');
+                        link.click();
+                        showNotification('D3图表已下载为PNG文件', 'success');
+                    };
+                    
+                    img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svgData)));
+                } else {
+                    showNotification('D3图表未初始化，请先切换到D3页面', 'info');
+                }
+            });
+        });
+
+        // 柱状图初始化函数
+        function initializeBarChart() {
+            const ctx = document.getElementById('barChart').getContext('2d');
+            
+            window.barChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: ['1月', '2月', '3月', '4月', '5月', '6月'],
+                    datasets: [{
+                        label: '销售额',
+                        data: [65, 59, 80, 81, 56, 55],
+                        backgroundColor: 'rgba(54, 162, 235, 0.8)',
+                        borderColor: 'rgba(54, 162, 235, 1)',
+                        borderWidth: 2,
+                        borderRadius: 5
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: {
+                        duration: 1000,
+                        easing: 'easeOutQuart'
+                    },
+                    plugins: {
+                        legend: {
+                            labels: {
+                                color: 'rgba(255, 255, 255, 0.9)',
+                                font: { size: 12 }
+                            }
+                        },
+                        tooltip: {
+                            backgroundColor: 'rgba(0, 0, 0, 0.7)',
+                            titleColor: '#ffffff',
+                            bodyColor: '#ffffff'
+                        }
+                    },
+                    scales: {
+                        x: {
+                            title: {
+                                display: true,
+                                text: '月份',
+                                color: 'rgba(255, 255, 255, 0.8)'
+                            },
+                            grid: { color: 'rgba(255, 255, 255, 0.1)' },
+                            ticks: { color: 'rgba(255, 255, 255, 0.8)' }
+                        },
+                        y: {
+                            title: {
+                                display: true,
+                                text: '销售额',
+                                color: 'rgba(255, 255, 255, 0.8)'
+                            },
+                            grid: { color: 'rgba(255, 255, 255, 0.1)' },
+                            ticks: { color: 'rgba(255, 255, 255, 0.8)' }
+                        }
+                    }
+                }
+            });
+        }
+
+        // 散点图初始化函数
+        function initializeScatterChart() {
+            const ctx = document.getElementById('scatterChart').getContext('2d');
+            
+            // 生成随机散点数据
+            const scatterData = [];
+            for (let i = 0; i < 50; i++) {
+                scatterData.push({
+                    x: Math.random() * 100,
+                    y: Math.random() * 100
+                });
+            }
+            
+            window.scatterChart = new Chart(ctx, {
+                type: 'scatter',
+                data: {
+                    datasets: [{
+                        label: '数据点',
+                        data: scatterData,
+                        backgroundColor: 'rgba(255, 99, 132, 0.8)',
+                        borderColor: 'rgba(255, 99, 132, 1)',
+                        borderWidth: 1,
+                        pointRadius: 6,
+                        pointHoverRadius: 10
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: {
+                        duration: 1000,
+                        easing: 'easeOutQuart'
+                    },
+                    plugins: {
+                        legend: {
+                            labels: {
+                                color: 'rgba(255, 255, 255, 0.9)',
+                                font: { size: 12 }
+                            }
+                        },
+                        tooltip: {
+                            backgroundColor: 'rgba(0, 0, 0, 0.7)',
+                            titleColor: '#ffffff',
+                            bodyColor: '#ffffff'
+                        }
+                    },
+                    scales: {
+                        x: {
+                            title: {
+                                display: true,
+                                text: 'X轴',
+                                color: 'rgba(255, 255, 255, 0.8)'
+                            },
+                            grid: { color: 'rgba(255, 255, 255, 0.1)' },
+                            ticks: { color: 'rgba(255, 255, 255, 0.8)' }
+                        },
+                        y: {
+                            title: {
+                                display: true,
+                                text: 'Y轴',
+                                color: 'rgba(255, 255, 255, 0.8)'
+                            },
+                            grid: { color: 'rgba(255, 255, 255, 0.1)' },
+                            ticks: { color: 'rgba(255, 255, 255, 0.8)' }
+                        }
+                    }
+                }
+            });
+        }
+
+        // 折线图初始化函数
+        function initializeLineChart() {
+            const ctx = document.getElementById('lineChart').getContext('2d');
+            
+            window.lineChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'],
+                    datasets: [{
+                        label: '用户增长',
+                        data: [120, 150, 180, 210, 240, 280, 320, 360, 400, 450, 500, 550],
+                        borderColor: 'rgba(75, 192, 192, 0.8)',
+                        backgroundColor: 'rgba(75, 192, 192, 0.1)',
+                        borderWidth: 3,
+                        fill: true,
+                        tension: 0.4,
+                        pointRadius: 4,
+                        pointHoverRadius: 8
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: {
+                        duration: 1000,
+                        easing: 'easeOutQuart'
+                    },
+                    plugins: {
+                        legend: {
+                            labels: {
+                                color: 'rgba(255, 255, 255, 0.9)',
+                                font: { size: 12 }
+                            }
+                        },
+                        tooltip: {
+                            backgroundColor: 'rgba(0, 0, 0, 0.7)',
+                            titleColor: '#ffffff',
+                            bodyColor: '#ffffff'
+                        }
+                    },
+                    scales: {
+                        x: {
+                            title: {
+                                display: true,
+                                text: '月份',
+                                color: 'rgba(255, 255, 255, 0.8)'
+                            },
+                            grid: { color: 'rgba(255, 255, 255, 0.1)' },
+                            ticks: { color: 'rgba(255, 255, 255, 0.8)' }
+                        },
+                        y: {
+                            title: {
+                                display: true,
+                                text: '用户数量',
+                                color: 'rgba(255, 255, 255, 0.8)'
+                            },
+                            grid: { color: 'rgba(255, 255, 255, 0.1)' },
+                            ticks: { color: 'rgba(255, 255, 255, 0.8)' }
+                        }
+                    }
+                }
+            });
+        }
+
+        // D3可视化初始化函数
+        function initializeD3Visualization() {
+            const container = document.getElementById('d3Visualization');
+            container.innerHTML = '';
+            
+            // 创建SVG容器
+            const svg = d3.select(container)
+                .append('svg')
+                .attr('width', '100%')
+                .attr('height', '100%')
+                .style('background', 'rgba(255, 255, 255, 0.05)')
+                .style('border-radius', '15px');
+            
+            // 创建简单的D3气泡图
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+            
+            const data = d3.range(20).map(() => ({
+                x: Math.random() * (width - 100) + 50,
+                y: Math.random() * (height - 100) + 50,
+                r: Math.random() * 30 + 10
+            }));
+            
+            svg.selectAll('circle')
+                .data(data)
+                .enter()
+                .append('circle')
+                .attr('cx', d => d.x)
+                .attr('cy', d => d.y)
+                .attr('r', d => d.r)
+                .style('fill', 'rgba(153, 102, 255, 0.6)')
+                .style('stroke', 'rgba(255, 255, 255, 0.8)')
+                .style('stroke-width', 2);
+            
+            // 添加文字标签
+            svg.selectAll('text')
+                .data(data)
+                .enter()
+                .append('text')
+                .attr('x', d => d.x)
+                .attr('y', d => d.y)
+                .attr('text-anchor', 'middle')
+                .attr('dy', '.3em')
+                .style('fill', 'white')
+                .style('font-size', '12px')
+                .style('font-weight', 'bold')
+                .text((d, i) => `数据${i+1}`);
+        }
+    </script>
+</body>
+</html>
